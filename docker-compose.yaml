@@ -1,31 +1,71 @@
 services:
+  # РЕЛЯЦІЙНА СУБД (OLTP-КОНТУР)
   postgres:
     container_name: lab-postgres
     image: postgres:16
     environment:
+      # змінні середовища завантажуються з файлу .env
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      # встановлення часового поясу для правильного збереження дат
       TZ: Europe/Chisinau
     ports:
+      # прокидання порту на хост-машину
       - "${POSTGRES_PORT}:5432"
     volumes:
+      # постійний том для збереження файлів бази даних після перезапуску
       - pgdata:/var/lib/postgresql/data
+      # SQL-скрипт, який автоматично виконається під час першого старту контейнера
       - ./init.sql:/docker-entrypoint-initdb.d/init.sql
 
+  # ДОКУМЕНТНА СУБД
   mongo:
     container_name: lab-mongo
     image: mongo:7
     environment:
+      # облікові дані кореневого користувача з .env
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME}
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD}
       TZ: Europe/Chisinau
     ports:
       - "${MONGO_PORT}:27017"
     volumes:
+      # постійний том для збереження колекцій та документів BSON
       - mongodata:/data/db
+      # JS-скрипт для початкової ініціалізації бази при першому запуску
       - ./init-mongo.js:/docker-entrypoint-initdb.d/init-mongo.js
 
+  # КОЛОНКОВА СУБД (OLAP-КОНТУР)
+  clickhouse:
+    container_name: lab-clickhouse
+    image: clickhouse/clickhouse-server:24
+    environment:
+      CLICKHOUSE_DB: ${CLICKHOUSE_DB}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+      # надання створеному користувачу прав доступу для керування іншими ролями
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+      TZ: Europe/Chisinau
+    ports:
+      # HTTP-інтерфейс (порт 8123) для бібліотеки clickhouse-connect у Python
+      - "${CLICKHOUSE_HTTP_PORT}:8123"
+      # нативний бінарний TCP-інтерфейс (порт 9000) для консольних клієнтів
+      - "${CLICKHOUSE_TCP_PORT}:9000"
+    ulimits:
+      nofile:
+        # збільшення лімітів відкритих файлів (критично для стовпцевого зберігання)
+        soft: 262144
+        hard: 262144
+    volumes:
+      # постійний том для збереження даних рушія MergeTree
+      - chdata:/var/lib/clickhouse
+      # SQL-скрипт, який автоматично створить схему "зірка" під час першого запуску
+      - ./init-clickhouse.sql:/docker-entrypoint-initdb.d/init-clickhouse.sql
+
+# ГЛОБАЛЬНІ ТОМИ DOCKER
 volumes:
+  # оголошення іменованих томів для постійного зберігання даних контейнерів
   pgdata:
   mongodata:
+  chdata:
